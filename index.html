@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Squeeze Regime Scorecard</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%230b0e14' rx='10'/%3E%3Crect x='8' y='34' width='11' height='16' rx='1.5' fill='%2326a69a'/%3E%3Crect x='26' y='22' width='11' height='20' rx='1.5' fill='%23ef5350'/%3E%3Crect x='44' y='30' width='11' height='14' rx='1.5' fill='%2326a69a'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --bg: #0b0e14; --panel: #131722; --border: #1e2533;
+    --text: #d1d4dc; --muted: #787b86;
+    --green: #26a69a; --red: #ef5350; --yellow: #ffb74d; --blue: #42a5f5;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 16px;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg); color: var(--text);
+  }
+  header { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+  .title-block { display: flex; flex-direction: column; gap: 3px; }
+  h1 { font-size: 16px; margin: 0; font-weight: 600; }
+  .updated { font-size: 11px; color: var(--muted); }
+  .config { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 12px; }
+  .config label { display: flex; align-items: center; gap: 4px; color: var(--muted); }
+  input[type="number"] { background: var(--panel); border: 1px solid var(--border); color: var(--text); border-radius: 6px; padding: 4px 6px; width: 62px; font-size: 12px; }
+  input[type="checkbox"] { accent-color: var(--blue); }
+  select { background: var(--panel); border: 1px solid var(--border); color: var(--text); border-radius: 6px; padding: 4px 6px; font-size: 12px; }
+  button { background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 6px 11px; cursor: pointer; font-size: 12px; }
+  button:hover { border-color: var(--blue); }
+  .status { font-size: 12px; color: var(--muted); margin-bottom: 6px; min-height: 16px; }
+  .status.error { color: var(--red); }
+  .debug { font-size: 11px; color: var(--muted); background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 5px 9px; margin-bottom: 8px; font-family: ui-monospace, monospace; }
+  .debug b { color: var(--text); }
+  .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 8px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: right; padding: 8px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; transition: background 0.15s; }
+  th { color: var(--muted); font-weight: 500; font-size: 10px; text-transform: uppercase; letter-spacing: 0.04em; position: sticky; top: 0; background: var(--bg); z-index: 1; }
+  td:first-child, th:first-child { text-align: left; position: sticky; left: 0; background: var(--bg); }
+  tr:hover td { background: var(--panel); }
+  tr:hover td:first-child { background: var(--panel); }
+  tr.row-prob-low  td { background: rgba(239,83,80,0.08); }
+  tr.row-prob-mid  td { background: rgba(255,183,77,0.10); }
+  tr.row-prob-high td { background: rgba(38,166,154,0.12); }
+  tr.row-aged td:first-child { border-left: 3px solid var(--yellow); padding-left: 7px; }
+  td.ticker-cell { cursor: pointer; }
+  td.ticker-cell:hover strong { color: var(--blue); }
+  td.prob-cell { cursor: pointer; }
+  td.prob-cell:hover { filter: brightness(1.25); }
+  .exch { font-size: 10px; color: var(--muted); margin-left: 5px; }
+  .aged-icon { display: inline-block; margin-left: 4px; font-size: 11px; opacity: 0.9; cursor: help; }
+  .num-pos { color: var(--green); }
+  .num-neg { color: var(--red); }
+  .num-muted { color: var(--muted); }
+  .pump-cell { font-weight: 700; color: var(--yellow); }
+  .prob-cell { font-weight: 700; font-size: 14px; }
+  .prob-low  { background: rgba(239,83,80,0.22) !important; color: var(--red); }
+  .prob-mid  { background: rgba(255,183,77,0.24) !important; color: var(--yellow); }
+  .prob-high { background: rgba(38,166,154,0.28) !important; color: var(--green); }
+  .flag { display: inline-block; margin: 0 2px 0 0; padding: 1px 5px; border-radius: 4px; font-size: 9px; font-weight: 600; background: rgba(120,123,134,0.15); color: var(--muted); }
+  .flag.warn { background: rgba(255,183,77,0.15); color: var(--yellow); }
+  .flag.danger { background: rgba(239,83,80,0.15); color: var(--red); }
+  .footer { margin-top: 12px; font-size: 11px; color: var(--muted); line-height: 1.5; }
+  .modal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.75); z-index: 100; align-items: center; justify-content: center; padding: 20px; }
+  .modal.open { display: flex; }
+  .modal-content { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 20px; width: min(960px, 95vw); max-height: 95vh; overflow: auto; }
+  .modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+  .modal-header h3 { margin: 0; font-size: 15px; font-weight: 600; }
+  .modal-close { background: none; border: none; color: var(--muted); font-size: 24px; cursor: pointer; padding: 0 4px; line-height: 1; }
+  .modal-close:hover { color: var(--text); }
+  .chart-wrap { position: relative; }
+  .chart-tooltip { position: absolute; display: none; background: var(--panel); border: 1px solid var(--blue); padding: 5px 10px; border-radius: 5px; font-size: 12px; color: var(--text); pointer-events: none; z-index: 10; white-space: nowrap; box-shadow: 0 2px 8px rgba(0,0,0,0.5); }
+  .chart-point { cursor: pointer; transition: stroke-width 0.15s; }
+  .chart-point:hover { stroke: var(--blue); stroke-width: 2.5; }
+  .toast { position: fixed; bottom: 30px; left: 50%; transform: translateX(-50%) translateY(20px); background: var(--panel); border: 1px solid var(--green); color: var(--text); padding: 10px 20px; border-radius: 8px; font-size: 13px; opacity: 0; transition: 0.2s; pointer-events: none; z-index: 200; }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="title-block">
+    <h1>Squeeze Regime Scorecard</h1>
+    <div class="updated" id="updated">Данные от —</div>
+  </div>
+  <div class="config">
+    <label>Памп ≥ <input type="number" id="pumpThreshold" value="60" min="10" max="500" step="5"> %</label>
+    <label>Сортировка
+      <select id="sortMode">
+        <option value="prob">по вероятности</option>
+        <option value="pump">по пампу</option>
+      </select>
+    </label>
+    <label><input type="checkbox" id="onlyPumped"> Только пампы</label>
+    <label><input type="checkbox" id="onlyMemory"> Только память</label>
+    <button id="refreshBtn">Обновить</button>
+  </div>
+</header>
+
+<div id="status" class="status">Загрузка…</div>
+<div id="debug" class="debug">—</div>
+
+<div class="table-wrap">
+<table>
+  <thead>
+    <tr>
+      <th>Тикер</th><th>24ч</th><th>OI/MC</th><th>Funding</th><th>Float</th><th>Разворот</th><th>Флаги</th>
+    </tr>
+  </thead>
+  <tbody id="tbody">
+    <tr><td colspan="7" style="text-align:center;color:var(--muted);padding:24px;">Загрузка…</td></tr>
+  </tbody>
+</table>
+</div>
+
+<div class="footer">
+  <strong>Вероятность разворота:</strong> <span style="color:var(--red)">&lt;30%</span> · <span style="color:var(--yellow)">30–60%</span> · <span style="color:var(--green)">≥60%</span>.<br>
+  Клик по тикеру — копировать. Клик по «%» — график.
+</div>
+
+<div id="chartModal" class="modal">
+  <div class="modal-content">
+    <div class="modal-header">
+      <h3 id="chartTitle">—</h3>
+      <button class="modal-close" id="chartClose">×</button>
+    </div>
+    <div id="chartBody"></div>
+  </div>
+</div>
+
+<div id="toast" class="toast"></div>
+
+<script>
+(() => {
+  'use strict';
+
+  const state = {
+    rows: [],
+    probHistory: {},
+    config: { pumpThreshold: 0.60, sortMode: 'prob', onlyPumped: false, onlyMemory: false },
+    lastUpdateTs: null,
+  };
+  const REFRESH_MS = 5 * 60 * 1000;
+
+  const $ = id => document.getElementById(id);
+  const tbodyEl = $('tbody'), statusEl = $('status'), debugEl = $('debug'), updatedEl = $('updated');
+  const pumpInput = $('pumpThreshold'), sortModeSelect = $('sortMode');
+  const onlyPumpedCb = $('onlyPumped'), onlyMemoryCb = $('onlyMemory');
+  const refreshBtn = $('refreshBtn');
+  const chartModal = $('chartModal'), chartTitleEl = $('chartTitle'), chartBodyEl = $('chartBody');
+  const chartCloseBtn = $('chartClose'), toastEl = $('toast');
+  let toastTimer = null;
+
+  function loadConfig() {
+    try {
+      const c = JSON.parse(localStorage.getItem('srs_config_v7') || 'null');
+      if (c) Object.assign(state.config, c);
+    } catch (_) {}
+  }
+  function saveConfig() {
+    try { localStorage.setItem('srs_config_v7', JSON.stringify(state.config)); } catch (_) {}
+  }
+  function showToast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove('show'), 1600);
+  }
+  async function copyToClipboard(text) {
+    try {
+      if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(text); return true; }
+    } catch (_) {}
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      return ok;
+    } catch (_) { return false; }
+  }
+  function updateTimestamp(ts) {
+    if (!ts) { updatedEl.textContent = 'Данные от —'; return; }
+    const age = Date.now() - ts;
+    const ageStr = age < 60000 ? Math.round(age/1000)+'с'
+                 : age < 3600000 ? Math.round(age/60000)+'м'
+                 : Math.round(age/3600000)+'ч';
+    updatedEl.textContent = `Данные от ${new Date(ts).toLocaleTimeString('ru-RU')} (${ageStr} назад)`;
+  }
+  function pctCell(v, isFresh) {
+    if (v == null) return '<td class="num-muted">—</td>';
+    const cls = isFresh ? 'pump-cell' : (v > 0 ? 'num-pos' : v < 0 ? 'num-neg' : 'num-muted');
+    return `<td class="${cls}">${(v*100).toFixed(1)}%</td>`;
+  }
+  function probCell(p, status, exchange, symbolRaw) {
+    if ((status !== 'fresh' && status !== 'aged') || p == null) return '<td class="num-muted">—</td>';
+    const cls = p < 30 ? 'prob-low' : p < 60 ? 'prob-mid' : 'prob-high';
+    const prefix = status === 'aged' ? '≈' : '';
+    return `<td class="prob-cell ${cls}" data-exchange="${exchange}" data-symbolraw="${symbolRaw}" title="Клик — график">${prefix}${p.toFixed(0)}%</td>`;
+  }
+  function flagsCell(sig) {
+    if (!sig || !sig.length) return '<td class="num-muted">—</td>';
+    return '<td>' + sig.map(x => `<span class="flag ${x.cls}" title="${x.desc}">${x.key}</span>`).join('') + '</td>';
+  }
+  function oiMcCell(v) {
+    if (v == null) return '<td class="num-muted">—</td>';
+    const cls = v > 1 ? 'num-neg' : v >= 0.5 ? 'num-pos' : 'num-muted';
+    return `<td class="${cls}">${v.toFixed(2)}</td>`;
+  }
+  function fundingCell(v) {
+    if (v == null || !Number.isFinite(v)) return '<td class="num-muted">—</td>';
+    const p = v * 100;
+    return `<td class="${p < 0 ? 'num-neg' : 'num-pos'}">${p.toFixed(4)}%</td>`;
+  }
+  function floatCell(v) {
+    if (v == null) return '<td class="num-muted">—</td>';
+    const cls = v < 0.25 ? 'num-pos' : 'num-muted';
+    return `<td class="${cls}">${(v*100).toFixed(1)}%</td>`;
+  }
+  function agedTooltip(r) {
+    const ap = r.agedPump;
+    if (!ap || !ap.peakTs) return '';
+    const h = Math.floor(ap.hoursSincePeak || 0);
+    const d = Math.floor(h/24), hh = h%24;
+    const when = d > 0 ? `${d}д ${hh}ч назад` : `${hh}ч назад`;
+    return `памп ${when}, пик +${((ap.peakChange24||0)*100).toFixed(0)}%`;
+  }
+  function getPumpMagnitude(r) {
+    if (r.displayStatus === 'aged') return r.agedPump?.peakChange24 || 0;
+    return r.change24 || 0;
+  }
+
+  function render() {
+    let rows = state.rows.slice();
+    const threshold = state.config.pumpThreshold;
+    rows = rows.filter(r => r.displayStatus === 'aged' || (r.displayStatus === 'fresh' && r.change24 >= threshold) || r.displayStatus === 'none');
+    if (state.config.onlyPumped) rows = rows.filter(r => r.displayStatus === 'fresh');
+    if (state.config.onlyMemory) rows = rows.filter(r => r.agedPump?.active);
+
+    const order = { fresh: 3, aged: 2, none: 1 };
+    if (state.config.sortMode === 'pump') {
+      rows.sort((a, b) => {
+        const ao = order[a.displayStatus] || 0, bo = order[b.displayStatus] || 0;
+        if (ao !== bo) return bo - ao;
+        return getPumpMagnitude(b) - getPumpMagnitude(a);
+      });
+    } else {
+      rows.sort((a, b) => {
+        const ao = order[a.displayStatus] || 0, bo = order[b.displayStatus] || 0;
+        if (ao !== bo) return bo - ao;
+        if (a.displayStatus === 'fresh' || a.displayStatus === 'aged') {
+          const d = (b.displayProb || 0) - (a.displayProb || 0);
+          if (d) return d;
+        }
+        return (b.change24 || 0) - (a.change24 || 0);
+      });
+    }
+
+    if (!rows.length) {
+      tbodyEl.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--muted);padding:24px;">Нет активов.</td></tr>';
+      return;
+    }
+
+    tbodyEl.innerHTML = rows.map(r => {
+      const status = r.displayStatus || 'none';
+      const p = r.displayProb;
+      let rowCls = '';
+      if ((status === 'fresh' || status === 'aged') && p != null) {
+        rowCls = p < 30 ? 'row-prob-low' : p < 60 ? 'row-prob-mid' : 'row-prob-high';
+      }
+      if (status === 'aged') rowCls += ' row-aged';
+      let icon = '';
+      if (status === 'fresh') icon = '<span class="aged-icon" title="свежий памп">🔥</span>';
+      else if (status === 'aged') icon = `<span class="aged-icon" title="${agedTooltip(r)}">🕐</span>`;
+      return `<tr class="${rowCls.trim()}">
+        <td class="ticker-cell" data-coin="${r.coin}" title="Клик — копировать тикер"><strong>${r.coin}</strong><span class="exch">${r.exchange}</span>${icon}</td>
+        ${pctCell(r.change24, status === 'fresh')}
+        ${oiMcCell(r.oiMc)}
+        ${fundingCell(r.funding)}
+        ${floatCell(r.floatPct)}
+        ${probCell(p, status, r.exchange, r.symbolRaw)}
+        ${flagsCell(r.displaySignals)}
+      </tr>`;
+    }).join('');
+  }
+
+  function renderDebug(stats) {
+    if (!stats) { debugEl.textContent = '—'; return; }
+    debugEl.innerHTML = `Всего <b>${stats.total}</b> · 🔥 <b>${stats.fresh}</b> · 🕐 <b>${stats.aged}</b>`;
+  }
+
+  async function loadData() {
+    refreshBtn.disabled = true;
+    statusEl.textContent = 'Загрузка данных…';
+    statusEl.className = 'status';
+    try {
+      const [latestRes, probRes] = await Promise.all([
+        fetch(`data/latest.json?t=${Date.now()}`, { cache: 'no-store' }),
+        fetch(`data/probhist.json?t=${Date.now()}`, { cache: 'no-store' }).catch(() => null),
+      ]);
+      if (!latestRes.ok) throw new Error('HTTP ' + latestRes.status);
+      const latest = await latestRes.json();
+      state.rows = latest.rows || [];
+      state.lastUpdateTs = latest.ts;
+      if (probRes && probRes.ok) state.probHistory = await probRes.json();
+      updateTimestamp(latest.ts);
+      renderDebug(latest.stats);
+      render();
+      if (latest.error) {
+        statusEl.textContent = 'Частичная ошибка: ' + latest.error;
+        statusEl.className = 'status error';
+      } else {
+        statusEl.textContent = `Обновлено. Автообновление каждые ${REFRESH_MS / 60000} мин.`;
+      }
+    } catch (e) {
+      console.error(e);
+      statusEl.textContent = 'Ошибка загрузки: ' + e.message;
+      statusEl.className = 'status error';
+    } finally {
+      refreshBtn.disabled = false;
+    }
+  }
+
+  // ---------- Chart ----------
+  function renderChartSVG(points) {
+    const W = 900, H = 480;
+    const padL = 50, padR = 30, padT = 30, padB = 50;
+    const cw = W - padL - padR, ch = H - padT - padB;
+    const t0 = points[0].ts, t1 = points[points.length - 1].ts;
+    const tSpan = Math.max(t1 - t0, 1);
+    const x = ts => padL + ((ts - t0) / tSpan) * cw;
+    const y = prob => padT + (1 - prob / 100) * ch;
+
+    let pathD = '';
+    points.forEach((p, i) => { pathD += (i === 0 ? 'M' : 'L') + x(p.ts).toFixed(1) + ' ' + y(p.prob).toFixed(1) + ' '; });
+
+    const gridLines = [0, 30, 60, 100].map(v => {
+      const gy = y(v);
+      return `<line x1="${padL}" y1="${gy.toFixed(1)}" x2="${W - padR}" y2="${gy.toFixed(1)}" stroke="#1e2533" stroke-width="1"/>
+              <text x="${padL - 8}" y="${(gy + 5).toFixed(1)}" fill="#787b86" font-size="12" text-anchor="end">${v}%</text>`;
+    }).join('');
+
+    const dots = points.map(p => {
+      const px = x(p.ts), py = y(p.prob);
+      const color = p.prob < 30 ? '#ef5350' : p.prob < 60 ? '#ffb74d' : '#26a69a';
+      return `<circle class="chart-point" cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="5" fill="${color}" stroke="#0b0e14" stroke-width="1.5" data-ts="${p.ts}" data-prob="${Math.round(p.prob)}"/>`;
+    }).join('');
+
+    const xLabels = [0, 0.5, 1].map(f => {
+      const ts = t0 + f * tSpan, px = x(ts);
+      const label = new Date(ts).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+      return `<text x="${px.toFixed(1)}" y="${H - 18}" fill="#787b86" font-size="11" text-anchor="middle">${label}</text>`;
+    }).join('');
+
+    return `<div class="chart-wrap">
+      <svg viewBox="0 0 ${W} ${H}" width="100%" preserveAspectRatio="xMidYMid meet" style="display: block; max-height: 620px;">
+        <rect width="${W}" height="${H}" fill="#131722" rx="6"/>
+        ${gridLines}
+        <path d="${pathD}" fill="none" stroke="#42a5f5" stroke-width="2"/>
+        ${dots}
+        ${xLabels}
+      </svg>
+      <div class="chart-tooltip" id="chartTooltip"></div>
+    </div>`;
+  }
+
+  function attachChartHover() {
+    const tip = document.getElementById('chartTooltip');
+    if (!tip) return;
+    const wrap = tip.parentElement;
+    const svg = wrap.querySelector('svg');
+    if (!svg) return;
+    svg.addEventListener('mousemove', (e) => {
+      const t = e.target;
+      if (t && t.classList && t.classList.contains('chart-point')) {
+        const ts = parseInt(t.dataset.ts, 10);
+        const prob = t.dataset.prob;
+        const date = new Date(ts).toLocaleString('ru-RU');
+        tip.textContent = `${date} — ${prob}%`;
+        tip.style.display = 'block';
+        const rect = wrap.getBoundingClientRect();
+        const x = e.clientX - rect.left + 14;
+        const y = e.clientY - rect.top - 36;
+        tip.style.left = x + 'px';
+        tip.style.top = y + 'px';
+      } else {
+        tip.style.display = 'none';
+      }
+    });
+    svg.addEventListener('mouseleave', () => { tip.style.display = 'none'; });
+  }
+
+  function openChart(exchange, symbolRaw) {
+    const key = `${exchange}:${symbolRaw}`;
+    const row = state.rows.find(r => r.exchange === exchange && r.symbolRaw === symbolRaw);
+    if (!row) return;
+    const hist = (state.probHistory[key] || []).slice();
+    const points = hist.map(h => ({ ts: h.ts, prob: h.prob }));
+    if (row.displayProb != null && points.length) {
+      const lastTs = points[points.length - 1].ts;
+      if (Date.now() - lastTs > 5000) {
+        points.push({ ts: Date.now(), prob: Math.round(row.displayProb) });
+      }
+    }
+    const currentLabel = row.displayProb != null
+      ? `${row.displayProb.toFixed(0)}%` + (row.displayStatus === 'aged' ? ' (aged)' : '')
+      : '—';
+    chartTitleEl.textContent = `${row.coin} (${exchange}) — ${currentLabel}`;
+    if (!points.length) {
+      chartBodyEl.innerHTML = '<div style="padding:40px;text-align:center;color:var(--muted);">Нет данных.</div>';
+    } else if (points.length === 1) {
+      chartBodyEl.innerHTML = `<div style="padding:40px;text-align:center;color:var(--muted);">Одна точка: ${points[0].prob}%<br>График появится после 2+ точек.</div>`;
+    } else {
+      chartBodyEl.innerHTML = renderChartSVG(points);
+      attachChartHover();
+    }
+    chartModal.classList.add('open');
+  }
+
+  function applyConfig() {
+    state.config.pumpThreshold = parseFloat(pumpInput.value) / 100 || 0.6;
+    state.config.sortMode = sortModeSelect.value;
+    state.config.onlyPumped = onlyPumpedCb.checked;
+    state.config.onlyMemory = onlyMemoryCb.checked;
+    saveConfig();
+    render();
+  }
+  pumpInput.addEventListener('change', applyConfig);
+  sortModeSelect.addEventListener('change', applyConfig);
+  onlyPumpedCb.addEventListener('change', applyConfig);
+  onlyMemoryCb.addEventListener('change', applyConfig);
+  refreshBtn.addEventListener('click', loadData);
+  chartCloseBtn.addEventListener('click', () => chartModal.classList.remove('open'));
+  chartModal.addEventListener('click', e => { if (e.target === chartModal) chartModal.classList.remove('open'); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') chartModal.classList.remove('open'); });
+
+  tbodyEl.addEventListener('click', async e => {
+    const tc = e.target.closest('td.ticker-cell');
+    if (tc) {
+      const coin = tc.dataset.coin;
+      const ok = await copyToClipboard(coin);
+      showToast(ok ? `Скопировано: ${coin}` : `Не удалось: ${coin}`);
+      return;
+    }
+    const pc = e.target.closest('td.prob-cell');
+    if (pc) openChart(pc.dataset.exchange, pc.dataset.symbolraw);
+  });
+
+  loadConfig();
+  pumpInput.value = Math.round(state.config.pumpThreshold * 100);
+  sortModeSelect.value = state.config.sortMode;
+  onlyPumpedCb.checked = state.config.onlyPumped;
+  onlyMemoryCb.checked = state.config.onlyMemory;
+  loadData();
+  setInterval(loadData, REFRESH_MS);
+})();
+</script>
+</body>
+</html>

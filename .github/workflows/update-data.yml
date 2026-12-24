@@ -1,0 +1,71 @@
+name: Update Screener Data
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-screener
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install deps
+        run: pip install requests
+
+      - name: Run scraper
+        run: python scripts/scraper.py
+        env:
+          PYTHONUNBUFFERED: '1'
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+
+      - name: Commit & push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/ config.json
+          if git diff --cached --quiet; then
+            echo "No changes"
+          else
+            git commit -m "chore: update screener data [skip ci]"
+            git push
+          fi
+
+      - name: Orphan history reset
+        run: |
+          DAYS=$(python -c "import json; print(json.load(open('config.json')).get('historyResetDays', 7))")
+          LAST=$(cat .last_reset 2>/dev/null || echo 0)
+          LAST=${LAST:-0}
+          NOW=$(date +%s)
+          DIFF=$(( (NOW - LAST) / 86400 ))
+          echo "Days since last reset: $DIFF (threshold: $DAYS)"
+          if [ "$DIFF" -ge "$DAYS" ]; then
+            echo "Performing orphan history reset"
+            git checkout --orphan fresh-main
+            git add -A
+            git commit -m "chore: history reset [skip ci]"
+            git branch -M main
+            git push -f origin main
+            echo "$NOW" > .last_reset
+            git add .last_reset
+            git commit -m "chore: reset timestamp [skip ci]"
+            git push
+          else
+            echo "Skip reset"
+          fi

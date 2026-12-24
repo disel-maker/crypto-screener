@@ -1,0 +1,20 @@
+{
+  "pumpThreshold": 0.60,
+  "minOi": 1000000,
+  "minVol": 2000000,
+  "pumpMemoryDays": 7,
+  "historyHours": 168,
+  "probHistCap": 300,
+  "marketsTtlSec": 3600,
+  "fundNegThreshold": -0.0001,
+  "fundWindowBeforePump": 172800,
+  "probChangeThreshold": 3,
+  "telegram": {
+    "enabled": true,
+    "minProbFresh": 90,
+    "minProbAged": 90,
+    "cooldownHours": 12,
+    "onlyNewSignals": true
+  },
+  "historyResetDays": 7
+}
