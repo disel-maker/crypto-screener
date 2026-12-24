@@ -32,6 +32,11 @@ CG_BASE = "https://api.coingecko.com/api/v3"
 NOW_MS = int(time.time() * 1000)
 NOW_S = NOW_MS // 1000
 
+BN_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36",
+    "Accept": "application/json",
+}
+
 
 def load_json(path, default):
     if not path.exists():
@@ -164,20 +169,69 @@ def fetch_hyperliquid():
     return out
 
 
+def _bn_get(path, params=None, retries=2):
+    """Get JSON from Binance Futures API. Returns list/dict or None on error."""
+    for attempt in range(retries + 1):
+        try:
+            r = requests.get(f"{BN_FAPI}{path}", params=params or {},
+                             timeout=30, headers=BN_HEADERS)
+            if r.status_code == 418:
+                print(f"BN {path}: IP ban (418)", file=sys.stderr)
+                return None
+            if r.status_code == 429:
+                print(f"BN {path}: rate limit (429), retrying...", file=sys.stderr)
+                if attempt < retries:
+                    time.sleep(2 + attempt * 2)
+                    continue
+                return None
+            if not r.ok:
+                print(f"BN {path}: HTTP {r.status_code} — {r.text[:200]}", file=sys.stderr)
+                return None
+            try:
+                return r.json()
+            except Exception:
+                print(f"BN {path}: not JSON — {r.text[:200]}", file=sys.stderr)
+                return None
+        except Exception as e:
+            print(f"BN {path}: exc {e}", file=sys.stderr)
+            if attempt < retries:
+                time.sleep(2)
+    return None
+
+
 def fetch_binance(threshold, min_vol, pump_memory):
-    tickers = requests.get(f"{BN_FAPI}/ticker/24hr", timeout=30).json()
-    funding = requests.get(f"{BN_FAPI}/premiumIndex", timeout=30).json()
-    fmap = {f["symbol"]: float(f.get("lastFundingRate", 0) or 0) for f in funding}
+    tickers_raw = _bn_get("/ticker/24hr")
+    funding_raw = _bn_get("/premiumIndex")
+
+    if not isinstance(tickers_raw, list):
+        print(f"BN tickers: unexpected type {type(tickers_raw).__name__}: {str(tickers_raw)[:200]}", file=sys.stderr)
+        return []
+    if not isinstance(funding_raw, list):
+        print(f"BN funding: unexpected type {type(funding_raw).__name__}: {str(funding_raw)[:200]}", file=sys.stderr)
+        funding_raw = []
+
+    fmap = {}
+    for f in funding_raw:
+        if isinstance(f, dict) and isinstance(f.get("symbol"), str):
+            try:
+                fmap[f["symbol"]] = float(f.get("lastFundingRate", 0) or 0)
+            except (TypeError, ValueError):
+                pass
+
     candidates = []
-    for t in tickers:
-        sym = t.get("symbol", "")
-        if not sym.endswith("USDT"):
+    for t in tickers_raw:
+        if not isinstance(t, dict):
+            continue
+        sym = t.get("symbol")
+        if not isinstance(sym, str) or not sym.endswith("USDT"):
             continue
         try:
-            change = float(t.get("priceChangePercent", 0)) / 100.0
-            vol = float(t.get("quoteVolume", 0))
-            mark_px = float(t.get("lastPrice", 0))
+            change = float(t.get("priceChangePercent", 0) or 0) / 100.0
+            vol = float(t.get("quoteVolume", 0) or 0)
+            mark_px = float(t.get("lastPrice", 0) or 0)
         except (TypeError, ValueError):
+            continue
+        if mark_px <= 0:
             continue
         is_pump = change >= threshold
         key = f"BN:{sym}"
@@ -189,20 +243,21 @@ def fetch_binance(threshold, min_vol, pump_memory):
             "markPx": mark_px, "funding": fmap.get(sym),
             "vol24h": vol, "change24": change,
         })
+
     CONC = 5
     for i in range(0, len(candidates), CONC):
         for a in candidates[i:i + CONC]:
-            try:
-                r = requests.get(f"{BN_FAPI}/openInterest",
-                                 params={"symbol": a["symbolRaw"]}, timeout=15)
-                if r.ok:
-                    oi = float(r.json().get("openInterest", 0))
+            j = _bn_get("/openInterest", params={"symbol": a["symbolRaw"]}, retries=1)
+            if isinstance(j, dict):
+                try:
+                    oi = float(j.get("openInterest", 0) or 0)
                     if oi > 0:
                         a["oiUsd"] = oi * a["markPx"]
-            except Exception:
-                pass
+                except (TypeError, ValueError):
+                    pass
         if i + CONC < len(candidates):
             time.sleep(0.12)
+
     return [a for a in candidates if a.get("oiUsd")]
 
 
@@ -222,10 +277,14 @@ def get_coin_list():
 def build_symbol_map(coin_list):
     m = {}
     for c in coin_list:
+        if not isinstance(c, dict):
+            continue
         s = (c.get("symbol") or "").lower()
         if not s:
             continue
-        cid = c["id"]
+        cid = c.get("id")
+        if not cid:
+            continue
         if s not in m or len(cid) < len(m[s]):
             m[s] = cid
     return m
@@ -272,10 +331,15 @@ def fetch_markets_cached(ids, markets_cache):
                 )
             if not r.ok:
                 continue
-            for row in r.json():
-                cid = row.get("id")
-                markets_cache[cid] = {"ts": now, "data": row}
-                out[cid] = row
+            rows = r.json()
+            if isinstance(rows, list):
+                for row in rows:
+                    if not isinstance(row, dict):
+                        continue
+                    cid = row.get("id")
+                    if cid:
+                        markets_cache[cid] = {"ts": now, "data": row}
+                        out[cid] = row
         except Exception as e:
             print(f"CG batch error: {e}", file=sys.stderr)
         if i + B < len(to_fetch):
