@@ -1,5 +1,5 @@
 {
-  "pumpThreshold": 0.60,
+  "pumpThreshold": 0.40,
   "minOi": 1000000,
   "minVol": 2000000,
   "pumpMemoryDays": 7,
