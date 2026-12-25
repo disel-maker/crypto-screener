@@ -9,6 +9,7 @@ import math
 import os
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -37,6 +38,10 @@ BN_HEADERS = {
     "Accept": "application/json",
 }
 
+BN_TIMEOUT = 15
+BN_PROXY = os.environ.get("PROXY_URL", "").strip() or None
+BN_PROXIES = {"http": BN_PROXY, "https": BN_PROXY} if BN_PROXY else None
+
 
 def load_json(path, default):
     if not path.exists():
@@ -56,7 +61,7 @@ def save_json(path, data):
 
 
 CFG = load_json(F_CONFIG, {})
-PUMP_THRESHOLD     = float(CFG.get("pumpThreshold", 0.60))
+PUMP_THRESHOLD     = float(CFG.get("pumpThreshold", 0.40))
 MIN_OI             = float(CFG.get("minOi", 1_000_000))
 MIN_VOL            = float(CFG.get("minVol", 2_000_000))
 PUMP_MEMORY_DAYS   = int(CFG.get("pumpMemoryDays", 7))
@@ -169,19 +174,27 @@ def fetch_hyperliquid():
     return out
 
 
-def _bn_get(path, params=None, retries=2):
-    """Get JSON from Binance Futures API. Returns list/dict or None on error."""
+def _bn_get(path, params=None, retries=1):
+    """Get JSON from Binance Futures API via proxy (if PROXY_URL set)."""
     for attempt in range(retries + 1):
         try:
-            r = requests.get(f"{BN_FAPI}{path}", params=params or {},
-                             timeout=30, headers=BN_HEADERS)
+            r = requests.get(
+                f"{BN_FAPI}{path}",
+                params=params or {},
+                timeout=BN_TIMEOUT,
+                headers=BN_HEADERS,
+                proxies=BN_PROXIES,
+            )
+            if r.status_code == 451:
+                print(f"BN {path}: HTTP 451 (geo block) — proxy required", file=sys.stderr)
+                return None
             if r.status_code == 418:
                 print(f"BN {path}: IP ban (418)", file=sys.stderr)
                 return None
             if r.status_code == 429:
-                print(f"BN {path}: rate limit (429), retrying...", file=sys.stderr)
+                print(f"BN {path}: rate limit (429)", file=sys.stderr)
                 if attempt < retries:
-                    time.sleep(2 + attempt * 2)
+                    time.sleep(2)
                     continue
                 return None
             if not r.ok:
@@ -192,22 +205,41 @@ def _bn_get(path, params=None, retries=2):
             except Exception:
                 print(f"BN {path}: not JSON — {r.text[:200]}", file=sys.stderr)
                 return None
+        except requests.exceptions.Timeout:
+            print(f"BN {path}: timeout ({BN_TIMEOUT}s)", file=sys.stderr)
         except Exception as e:
             print(f"BN {path}: exc {e}", file=sys.stderr)
-            if attempt < retries:
-                time.sleep(2)
+        if attempt < retries:
+            time.sleep(1)
     return None
 
 
+def _fetch_oi(item):
+    sym = item["symbolRaw"]
+    j = _bn_get("/openInterest", params={"symbol": sym}, retries=0)
+    if isinstance(j, dict):
+        try:
+            oi = float(j.get("openInterest", 0) or 0)
+            if oi > 0:
+                item["oiUsd"] = oi * item["markPx"]
+        except (TypeError, ValueError):
+            pass
+    return item
+
+
 def fetch_binance(threshold, min_vol, pump_memory):
+    if not BN_PROXIES:
+        print("BN: PROXY_URL not set — skipping Binance", file=sys.stderr)
+        return []
+
     tickers_raw = _bn_get("/ticker/24hr")
     funding_raw = _bn_get("/premiumIndex")
 
     if not isinstance(tickers_raw, list):
-        print(f"BN tickers: unexpected type {type(tickers_raw).__name__}: {str(tickers_raw)[:200]}", file=sys.stderr)
+        print(f"BN tickers: unexpected type {type(tickers_raw).__name__}", file=sys.stderr)
         return []
     if not isinstance(funding_raw, list):
-        print(f"BN funding: unexpected type {type(funding_raw).__name__}: {str(funding_raw)[:200]}", file=sys.stderr)
+        print(f"BN funding: unexpected type {type(funding_raw).__name__}", file=sys.stderr)
         funding_raw = []
 
     fmap = {}
@@ -244,19 +276,15 @@ def fetch_binance(threshold, min_vol, pump_memory):
             "vol24h": vol, "change24": change,
         })
 
-    CONC = 5
-    for i in range(0, len(candidates), CONC):
-        for a in candidates[i:i + CONC]:
-            j = _bn_get("/openInterest", params={"symbol": a["symbolRaw"]}, retries=1)
-            if isinstance(j, dict):
-                try:
-                    oi = float(j.get("openInterest", 0) or 0)
-                    if oi > 0:
-                        a["oiUsd"] = oi * a["markPx"]
-                except (TypeError, ValueError):
-                    pass
-        if i + CONC < len(candidates):
-            time.sleep(0.12)
+    if not candidates:
+        return []
+
+    # параллельно OI-запросы
+    max_workers = min(12, len(candidates))
+    with ThreadPoolExecutor(max_workers=max_workers) as ex:
+        futures = [ex.submit(_fetch_oi, a) for a in candidates]
+        for _ in as_completed(futures):
+            pass
 
     return [a for a in candidates if a.get("oiUsd")]
 
@@ -580,6 +608,7 @@ def prune_markets_cache(markets_cache):
 
 def main():
     print(f"[{datetime.now(timezone.utc).isoformat()}] scraper start")
+    print(f"BN proxy: {'set' if BN_PROXIES else 'NOT SET'}")
     pump_memory = load_json(F_PUMPMEM, {})
     history     = load_json(F_HISTORY, {})
     prob_hist   = load_json(F_PROBHIST, {})
